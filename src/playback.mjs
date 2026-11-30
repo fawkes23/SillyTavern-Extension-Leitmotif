@@ -179,11 +179,12 @@ export function schedulePass(score, players, { startTime, random }) {
 
 // The players for a score: the drum synth and the shipped samples, loaded
 // through soundfont-player (the Soundfont global), each into its own track
-// bus that plays into destination and, when given, sends to reverb.
+// bus that plays into destination and, when given, sends to reverb. The drums
+// play the score's drumKit (a DRUM_KITS id; the acoustic kit without one).
 export function loadScorePlayers(soundfont, audioContext, score, { sampleUrlBase, destination, reverb, logTag }) {
     const busFor = track => createTrackBus(audioContext, { role: track.role, destination, reverb });
     return loadTrackPlayers(score.tracks, {
-        createDrums: track => createDrumSynth(audioContext, { destination: busFor(track) }),
+        createDrums: track => createDrumSynth(audioContext, { destination: busFor(track), kit: score.drumKit }),
         loadSample: async (instrument, track) => {
             const url = new URL(`${instrument}-mp3.js`, sampleUrlBase).href;
             try {
