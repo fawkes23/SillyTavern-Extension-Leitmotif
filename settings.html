@@ -61,6 +61,17 @@
             </button>
             <div class="st-leitmotif-status" role="status">Ready when a character chat is open.</div>
             <div id="st_leitmotif_arrangement" class="st-leitmotif-arrangement"></div>
+            <details class="st-leitmotif-control st-leitmotif-debug">
+                <summary>Last generation (debug report)</summary>
+                <div id="st_leitmotif_debug_body">No generation yet.</div>
+                <label for="st_leitmotif_debug_note"><small>Your note on this theme (how it sounded, what was off):</small></label>
+                <textarea id="st_leitmotif_debug_note" class="text_pole" rows="2" placeholder="e.g. lead too loud, drums don't fit the scene"></textarea>
+                <div class="st-leitmotif-debug-buttons">
+                    <button id="st_leitmotif_debug_copy" class="menu_button" type="button" disabled>Copy report</button>
+                    <button id="st_leitmotif_debug_save" class="menu_button" type="button" disabled>Download report</button>
+                </div>
+                <small>Copy gives a short report: the roll, timings, warnings, the score and your note. Download adds the full prompt and model replies, which contain the character card and recent chat messages.</small>
+            </details>
             <details class="st-leitmotif-control st-leitmotif-brief">
                 <summary>Music brief of the last analysis</summary>
                 <div id="st_leitmotif_brief_body">No analysis yet.</div>

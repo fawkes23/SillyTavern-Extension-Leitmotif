@@ -30,6 +30,10 @@ Each track plays in its own place in the stereo field with a little room reverb,
 
 On iPhone and iPad (Safari or a Home Screen web app), audio is started by your tap on Generate Theme. If iOS still blocks it when the theme is ready, the menu shows Play Theme; one more tap starts it. After a call or an app switch the theme resumes, or waits for Resume Theme. Playback is set as media, so the silent switch does not mute it (iOS 16.4 and later).
 
+## Feedback and debugging
+
+The settings panel's "Last generation (debug report)" shows what happened in the last generation: the arrangement roll, how long each model call took, retries and their reasons, every warning (for example an instrument the arrangement swapped back), the final tempo, tracks and drum kit. Add a note on how it sounded, then Copy report (short: no prompt, replies cut) or Download report (full: the prompt and replies, which include the character card and recent chat). A downloaded report renders to MIDI and WAV with `tools/music-eval/render-audio.mjs`.
+
 ## Development
 
 Code lives in `src/` (pure modules, no SillyTavern imports; `index.js` is the SillyTavern entry), tests in `tests/`: `npm test` (Node 22 or later, no dependencies). `scripts/deploy-local.ps1` copies the extension into a local SillyTavern checkout.

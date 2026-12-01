@@ -30,6 +30,16 @@ import {
     rollArrangement,
 } from './src/arrangement-dice.mjs';
 import { buildCharacterProfile } from './src/character.mjs';
+import {
+    captureLogs,
+    createDebugRecord,
+    finishDebugRecord,
+    getDebugFileName,
+    recordCall,
+    serializeDebugRecord,
+    summarizeDebugRecord,
+} from './src/debug-report.mjs';
+import { normalizeResponseText } from './src/model-response.mjs';
 import { COMPOSER_SYSTEM_PROMPT, getComposerPrompt, getComposerRetryPrompt, getScoreResponseLength } from './src/composer.mjs';
 import { downloadScoreAsMidi } from './src/midi-export.mjs';
 import { createPlayback } from './src/playback.mjs';
@@ -60,6 +70,9 @@ const DEFAULT_SETTINGS = {
 
 
 let currentScore;
+// The debug report of the last generation, shown in the settings panel.
+let lastDebugRecord = null;
+let extensionVersion = 'unknown';
 let currentCharacterName = 'character';
 let generating = false;
 // A theme that arrived while the browser still blocked audio (iOS outside a
@@ -430,16 +443,18 @@ const briefCache = createBriefCache();
 // Stage 1 of a generation: turn the character card into a music brief. Cached
 // per character and tempo hint so repeat generations pay for composition
 // only; a failed analysis is not cached, so the next theme asks again.
-async function analyzeCharacter(character) {
+async function analyzeCharacter(character, record) {
     const tempoHint = extension_settings[MODULE].characterTempo ? null : extension_settings[MODULE].tempo;
     if (briefCache.has(character, tempoHint)) {
         const cached = briefCache.get(character, tempoHint);
+        recordCall(record, { stage: 'brief', cached: true });
         updateBriefPreview(cached);
         return cached;
     }
     setProgress(`Analyzing ${character.name}'s musical identity…`);
     const prompt = getBriefPrompt(character, { tempoHint });
     for (let attempt = 0; attempt < 2; attempt += 1) {
+        const started = performance.now();
         const response = await generateRaw({
             prompt: attempt === 0
                 ? prompt
@@ -455,6 +470,12 @@ async function analyzeCharacter(character) {
             },
         });
         const brief = parseBrief(response);
+        recordCall(record, {
+            stage: 'brief',
+            text: normalizeResponseText(response),
+            seconds: (performance.now() - started) / 1000,
+            error: brief ? null : 'malformed brief JSON',
+        });
         if (brief) {
             briefCache.set(character, tempoHint, brief);
             updateBriefPreview(brief);
@@ -485,11 +506,18 @@ async function handleGenerateClick() {
     pendingPlay = false;
     updateToolbar();
     startProgress();
+    // Every [Leitmotif] warning during this generation goes into the report.
+    const capture = captureLogs(console, LOG_TAG);
+    let record = null;
+    let finalScore = null;
+    let failure = null;
 
     try {
         const character = getActiveCharacter();
         currentCharacterName = character.name;
-        const brief = await analyzeCharacter(character);
+        record = startDebugRecord(character.name);
+        const brief = await analyzeCharacter(character, record);
+        record.brief = brief;
         const tempo = extension_settings[MODULE].characterTempo && brief?.tempo
             ? brief.tempo
             : extension_settings[MODULE].tempo;
@@ -505,6 +533,8 @@ async function handleGenerateClick() {
             history: getArrangementHistory(extension_settings[MODULE].arrangementHistory, character.name),
         });
         updateArrangementPreview(arrangement);
+        record.arrangement = arrangement;
+        record.arrangementText = describeArrangement(arrangement);
         const story = getRecentStory(character);
         setProgress(story
             ? `Composing ${character.name}'s theme for the current scene…`
@@ -519,6 +549,8 @@ async function handleGenerateClick() {
             story,
             arrangement,
         });
+        record.composerPrompt = prompt;
+        record.bars = bars;
         const parseOptions = {
             loopBeats,
             meter,
@@ -530,6 +562,8 @@ async function handleGenerateClick() {
         let responseLength = getScoreResponseLength(bars);
         for (let attempt = 0; attempt < 2; attempt += 1) {
             let response;
+            const started = performance.now();
+            const seconds = () => (performance.now() - started) / 1000;
             try {
                 response = await generateRaw({
                     prompt: failureReason ? getComposerRetryPrompt(prompt, failureReason) : prompt,
@@ -544,6 +578,7 @@ async function handleGenerateClick() {
                     },
                 });
             } catch (error) {
+                recordCall(record, { stage: 'score', text: null, seconds: seconds(), error });
                 // Some models cap their reply at 8K tokens and refuse a larger
                 // request: ask once more within that cap.
                 if (attempt === 1 || responseLength <= 8000) {
@@ -553,10 +588,13 @@ async function handleGenerateClick() {
                 responseLength = 8000;
                 continue;
             }
+            const text = normalizeResponseText(response);
             try {
                 score = parseScore(response, parseOptions);
+                recordCall(record, { stage: 'score', text, seconds: seconds() });
                 break;
             } catch (error) {
+                recordCall(record, { stage: 'score', text, seconds: seconds(), error });
                 if (attempt === 1) {
                     throw error;
                 }
@@ -569,17 +607,95 @@ async function handleGenerateClick() {
         extension_settings[MODULE].arrangementHistory = rememberArrangement(
             extension_settings[MODULE].arrangementHistory, character.name, arrangement);
         saveSettingsDebounced();
+        finalScore = score;
         currentScore = score;
         $('#st_leitmotif_download').prop('disabled', false);
         stopProgress();
         await startPlayback(score);
     } catch (error) {
+        failure = error;
         reportFailure(error);
     } finally {
+        capture.restore();
+        if (record) {
+            lastDebugRecord = finishDebugRecord(record, { score: finalScore, failure, warnings: capture.entries });
+            renderDebugPanel();
+        }
         stopProgress();
         generating = false;
         updateToolbar();
     }
+}
+
+// A new report: the extension version, the backend and model SillyTavern is
+// connected to, and the settings in use.
+function startDebugRecord(characterName) {
+    let api = null;
+    let model = null;
+    try {
+        const context = getContext();
+        api = typeof context.mainApi === 'string' ? context.mainApi : null;
+        model = typeof context.onlineStatus === 'string' && context.onlineStatus !== 'no_connection' ? context.onlineStatus : null;
+    } catch {
+        // The report works without them.
+    }
+    return createDebugRecord({
+        version: extensionVersion,
+        api,
+        model,
+        character: characterName,
+        settings: { ...extension_settings[MODULE] },
+    });
+}
+
+function renderDebugPanel() {
+    $('#st_leitmotif_debug_body').text(summarizeDebugRecord(lastDebugRecord).join('\n'));
+    $('#st_leitmotif_debug_copy, #st_leitmotif_debug_save').prop('disabled', !lastDebugRecord);
+    $('#st_leitmotif_debug_note').val(lastDebugRecord?.note ?? '');
+}
+
+// Copies the short report (no prompt, replies cut); the clipboard API needs a
+// secure page, so a hidden text area is the fallback.
+async function copyDebugReport() {
+    if (!lastDebugRecord) {
+        return;
+    }
+    const text = serializeDebugRecord(lastDebugRecord, { compact: true });
+    try {
+        await navigator.clipboard.writeText(text);
+        toastr.success('Debug report copied. Paste it into your feedback.', 'Leitmotif');
+        return;
+    } catch {
+        // Not a secure page (e.g. SillyTavern opened over the network): fall back.
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    if (copied) {
+        toastr.success('Debug report copied. Paste it into your feedback.', 'Leitmotif');
+    } else {
+        toastr.warning('The browser did not allow copying; use Download report instead.', 'Leitmotif');
+    }
+}
+
+// Saves the full report, prompt and replies included, as a .json file.
+function saveDebugReport() {
+    if (!lastDebugRecord) {
+        return;
+    }
+    const blob = new Blob([serializeDebugRecord(lastDebugRecord)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = getDebugFileName(lastDebugRecord);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function downloadMidi() {
@@ -612,6 +728,14 @@ function bindSettings() {
             updateToolbarButtons();
         });
     $('#st_leitmotif_download').on('click', downloadMidi);
+    $('#st_leitmotif_debug_copy').on('click', copyDebugReport);
+    $('#st_leitmotif_debug_save').on('click', saveDebugReport);
+    $('#st_leitmotif_debug_note').on('input', function () {
+        if (lastDebugRecord) {
+            lastDebugRecord.note = String(this.value);
+        }
+    });
+    renderDebugPanel();
 
     $('#st_leitmotif_tempo')
         .val(extension_settings[MODULE].tempo)
@@ -679,6 +803,10 @@ function bindSettings() {
 
 jQuery(async () => {
     loadSettings();
+    fetch(new URL('manifest.json', EXT_URL))
+        .then(response => response.json())
+        .then(manifest => { extensionVersion = String(manifest.version ?? 'unknown'); })
+        .catch(() => {});
     // Back from another app, a call or a locked screen: pick the theme up again.
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
