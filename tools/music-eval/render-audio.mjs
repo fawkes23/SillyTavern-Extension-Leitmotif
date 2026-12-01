@@ -8,7 +8,9 @@
 // two loops.
 //
 // Usage: node tools/music-eval/render-audio.mjs --pw <folder whose node_modules
-// holds playwright-core> --out <folder> <record.json> [<record.json>...]
+// holds playwright-core> --out <folder> [--kit <drum kit id>] <record.json> [<record.json>...]
+// The drums play the score's drumKit (from the arrangement roll), or --kit
+// when given, to hear one theme on each kit.
 // Each file is named <model>--<character>.mid / .wav after the record.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -18,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({
-    options: { pw: { type: 'string' }, out: { type: 'string' } },
+    options: { pw: { type: 'string' }, out: { type: 'string' }, kit: { type: 'string' } },
     allowPositionals: true,
 });
 if (!values.pw || !values.out || positionals.length === 0) {
@@ -126,7 +128,7 @@ try {
             await page.goto(`${origin}/`);
             await loadScript(page, `${origin}/lib/soundfont-player.min.js`);
             await loadScript(page, `${origin}/lib/midiwriter.js`);
-            const result = await page.evaluate(renderInPage, { score: record.score, sampleRate: SAMPLE_RATE, tailSeconds: TAIL_SECONDS });
+            const result = await page.evaluate(renderInPage, { score: values.kit ? { ...record.score, drumKit: values.kit } : record.score, sampleRate: SAMPLE_RATE, tailSeconds: TAIL_SECONDS });
             fs.writeFileSync(path.join(values.out, `${name}.mid`), Buffer.from(result.midi, 'base64'));
             fs.writeFileSync(path.join(values.out, `${name}.wav`), wavFile(Buffer.from(result.pcm, 'base64'), SAMPLE_RATE));
             const ok = result.peak > 0.01 && result.seconds >= 2 * result.loopLength;

@@ -1,7 +1,9 @@
 // Tests for composer.mjs: the score prompt built from the brief and the profile.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getComposerPrompt, getComposerRetryPrompt, getScoreResponseLength, INSTRUMENT_LABELS } from '../src/composer.mjs';
+import { arrangementToPromptSection, getComposerPrompt, getComposerRetryPrompt, getScoreResponseLength, INSTRUMENT_LABELS } from '../src/composer.mjs';
+import { rollArrangement } from '../src/arrangement-dice.mjs';
+import { createRandom } from '../src/timing.mjs';
 import { parseBrief, sampleVarietySeed } from '../src/brief.mjs';
 import { INSTRUMENTS } from '../src/score.mjs';
 
@@ -128,4 +130,71 @@ test('the mood and setting palettes are in every prompt, the flavour picked by s
 
     const withStory = getComposerPrompt(character, { ...options, story: '<message speaker="Vera">She smiles.</message>' });
     assert.match(withStory, /fit the scene in <recent_story> and the character/);
+});
+
+const wildRoll = {
+    level: 'wild',
+    style: 'synthwave',
+    styleLabel: 'Synthwave',
+    roles: { melody: 'lead_2_sawtooth', bass: 'synth_bass_1', harmony: 'pad_3_polysynth', counter: 'lead_1_square', texture: 'pad_8_sweep' },
+    drumKit: 'tr808',
+    groove: 'half_time',
+    feel: 'straight',
+    rolledStyle: 'synthwave',
+};
+
+test('the arrangement section states the rolled style, instruments, kit and groove as binding', () => {
+    const section = arrangementToPromptSection(wildRoll);
+    assert.ok(section.startsWith('<arrangement>\nRolled for this generation and binding'));
+    assert.match(section, /the same melody, a new orchestration/);
+    assert.match(section, /- Style: Synthwave \(80s retro synths/);
+    assert.match(section, /- melody: lead_2_sawtooth \(Lead 2 Sawtooth\)/);
+    assert.match(section, /- texture: pad_8_sweep/);
+    assert.match(section, /- Drums: the 808 kit \(long booming sub kick.*\)\. Write a drums track\./);
+    assert.match(section, /- Groove: half-time: kick on 1/);
+    assert.ok(section.endsWith('\n</arrangement>'));
+    assert.equal(arrangementToPromptSection(null), '');
+
+    const standard = arrangementToPromptSection({ ...wildRoll, roles: { bass: 'synth_bass_1', texture: 'pad_8_sweep' } });
+    assert.match(standard, /- melody, harmony, counter: choose instruments that belong to Synthwave/);
+    const focused = arrangementToPromptSection({ ...wildRoll, style: null, styleLabel: null, roles: {}, drumKit: 'none', groove: 'waltz' });
+    assert.doesNotMatch(focused, /Style:/);
+    assert.match(focused, /Instruments for melody, bass, harmony, counter, texture: yours to choose/);
+    assert.match(focused, /- Drums: none\. Write no drums track/);
+});
+
+test('a rolled kit asks for drums even without them in the brief, and fixes the instruments', () => {
+    const story = '<message speaker="Vera">She smiles.</message>';
+    const seed = { era: 'baroque', textureBias: 'airy', register: 'wide leaps', ornament: 'almost none', harmonicMotion: 'static drone', groove: 'drifting' };
+    const prompt = getComposerPrompt(character, { ...options, meter: '4/4', loopBeats: 32, story, arrangement: wildRoll, varietySeed: seed });
+    assert.match(prompt, /"role":"drums","instrument":"drum_kit"/);
+    assert.match(prompt, /Drums: play the <arrangement> groove, varied/);
+    assert.match(prompt, /<arrangement> fixes the instrument for melody, bass, harmony, counter, texture: use exactly those/);
+    assert.match(prompt, /Use the brief's timbres where they fit the <arrangement> style/);
+    assert.match(prompt, /Within <arrangement>, the flavour shapes harmony, rhythm, register and dynamics/);
+    assert.doesNotMatch(prompt, /you may add a drums track/);
+    assert.match(prompt, /<variation_seed>texture: airy; register: wide leaps; ornament: almost none; harmony motion: static drone<\/variation_seed>/);
+    assert.ok(prompt.indexOf('<arrangement>\n') > prompt.indexOf('<music_brief>'));
+    assert.ok(prompt.indexOf('<arrangement>\n') < prompt.indexOf('<recent_story>\n'));
+});
+
+test('a roll of no drums forbids them, even when the brief or the scene would add them', () => {
+    const brief = parseBrief({ timbre: { drums: 'drum_kit' } });
+    const story = '<message speaker="Vera">Steel rings in the dark.</message>';
+    const arrangement = { ...wildRoll, drumKit: 'none', groove: 'flowing' };
+    const prompt = getComposerPrompt(character, { ...options, brief, story, arrangement });
+    assert.doesNotMatch(prompt, /"role":"drums"/);
+    assert.match(prompt, /- Write no drums track: one part acts as percussion/);
+    assert.doesNotMatch(prompt, /you may add a drums track/);
+    assert.match(prompt, /Write the tracks in this order: melody, bass, harmony, counter, texture\./);
+});
+
+test('a focused roll keeps the seed\'s era and frees the instruments', () => {
+    const arrangement = rollArrangement({ level: 'focused', meter: '3/4', random: createRandom(9) });
+    const seed = sampleVarietySeed('focused', () => 0);
+    const prompt = getComposerPrompt(character, { ...options, arrangement, varietySeed: seed });
+    assert.match(prompt, /<variation_seed>era bias: /);
+    assert.doesNotMatch(prompt, /<variation_seed>[^<]*groove:/);
+    assert.doesNotMatch(prompt, /fixes the instrument/);
+    assert.match(prompt, /Use the brief's timbres where it names them/);
 });

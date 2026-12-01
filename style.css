@@ -65,6 +65,27 @@
     opacity: 0.8;
 }
 
+.st-leitmotif-settings .st-leitmotif-arrangement {
+    font-size: 0.9em;
+    opacity: 0.7;
+}
+
+.st-leitmotif-debug #st_leitmotif_debug_body {
+    white-space: pre-wrap;
+    font-size: 0.85em;
+    margin: 0.4em 0;
+}
+
+.st-leitmotif-debug .st-leitmotif-debug-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+}
+
+.st-leitmotif-settings .st-leitmotif-arrangement:empty {
+    display: none;
+}
+
 .st-leitmotif-settings .st-leitmotif-tempo label {
     display: block;
 }

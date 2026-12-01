@@ -349,12 +349,13 @@ export function varietySeedToBriefAddition(seed) {
     if (!seed) {
         return '';
     }
+    // An axis left undefined (decided by a rolled arrangement) is left out.
     return [
-        `era bias: ${seed.era}`,
-        `texture: ${seed.textureBias}`,
-        `register: ${seed.register}`,
-        `ornament: ${seed.ornament}`,
-        `harmony motion: ${seed.harmonicMotion}`,
-        `groove: ${seed.groove}`,
-    ].join('; ');
+        ['era bias', seed.era],
+        ['texture', seed.textureBias],
+        ['register', seed.register],
+        ['ornament', seed.ornament],
+        ['harmony motion', seed.harmonicMotion],
+        ['groove', seed.groove],
+    ].filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join('; ');
 }
