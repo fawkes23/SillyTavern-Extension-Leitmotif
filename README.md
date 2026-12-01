@@ -22,6 +22,10 @@ Generate Theme in the Extensions menu writes a theme for the current character a
 
 The settings panel holds the rest: theme length (15 seconds to 2 minutes), tempo, Tempo follows the character (the analysis picks the BPM, on by default), Story context (how many recent chat messages the composer reads to fit the scene's mood, 0 to 40, 10 by default; 0 uses the card only), Theme variety (Focused / Standard / Wild), and Volume. The meter (3/4 or 4/4) always comes from the analysis. It also shows the music brief of the last analysis.
 
+Before each theme, arrangement dice roll a style (lo-fi, orchestral, synthwave, jazz combo, folk, rock, trap, ambient, chamber, Latin, chiptune, funk, medieval), instruments for each part from that style, a drum kit and a groove; a character never gets the same style or lead twice running. The character's motif stays, the orchestration changes. Theme variety decides how much the dice bind: Focused the drum kit and groove only, Standard also the style, bass and texture, Wild every instrument including the lead. The roll is shown under the status line. It happens in the browser and adds no AI call.
+
+Drums are synthesized in the browser on one of six kits: acoustic, 808, 909, lo-fi, brushes and hand percussion.
+
 Each track plays in its own place in the stereo field with a little room reverb, generated in the browser.
 
 On iPhone and iPad (Safari or a Home Screen web app), audio is started by your tap on Generate Theme. If iOS still blocks it when the theme is ready, the menu shows Play Theme; one more tap starts it. After a call or an app switch the theme resumes, or waits for Resume Theme. Playback is set as media, so the silent switch does not mute it (iOS 16.4 and later).

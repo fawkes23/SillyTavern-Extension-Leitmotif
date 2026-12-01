@@ -22,6 +22,13 @@ import {
     sampleVarietySeed,
     VARIETY_LEVELS,
 } from './src/brief.mjs';
+import {
+    describeArrangement,
+    enforceArrangement,
+    getArrangementHistory,
+    rememberArrangement,
+    rollArrangement,
+} from './src/arrangement-dice.mjs';
 import { buildCharacterProfile } from './src/character.mjs';
 import { COMPOSER_SYSTEM_PROMPT, getComposerPrompt, getComposerRetryPrompt, getScoreResponseLength } from './src/composer.mjs';
 import { downloadScoreAsMidi } from './src/midi-export.mjs';
@@ -47,6 +54,8 @@ const DEFAULT_SETTINGS = {
     variety: 'standard',
     storyMessages: STORY_MESSAGE_LIMITS.default,
     volume: 80,
+    // Character name -> the last few arrangement rolls, to avoid repeats.
+    arrangementHistory: {},
 };
 
 
@@ -126,6 +135,9 @@ function loadSettings() {
     if (!Number.isInteger(settings.volume) || settings.volume < 0 || settings.volume > 100) {
         settings.volume = DEFAULT_SETTINGS.volume;
     }
+    if (!settings.arrangementHistory || typeof settings.arrangementHistory !== 'object' || Array.isArray(settings.arrangementHistory)) {
+        settings.arrangementHistory = {};
+    }
     applyVolume();
 }
 
@@ -158,6 +170,14 @@ function getStoryLabel(count) {
         return 'off (card only)';
     }
     return count === 1 ? '1 message' : `${count} messages`;
+}
+
+// The roll of the theme being made or played, under the status line.
+function updateArrangementPreview(arrangement) {
+    const line = document.getElementById('st_leitmotif_arrangement');
+    if (line) {
+        line.textContent = arrangement ? `Arrangement — ${describeArrangement(arrangement)}` : '';
+    }
 }
 
 function updateBriefPreview(brief) {
@@ -477,6 +497,14 @@ async function handleGenerateClick() {
         const bars = getLoopBars(extension_settings[MODULE].lengthSeconds, tempo, meter);
         const loopBeats = bars * METERS[meter];
         const varietySeed = sampleVarietySeed(extension_settings[MODULE].variety);
+        // Rolled here, locally: no extra model call. The history keeps the
+        // next theme for this character from repeating the style or lead.
+        const arrangement = rollArrangement({
+            level: extension_settings[MODULE].variety,
+            meter,
+            history: getArrangementHistory(extension_settings[MODULE].arrangementHistory, character.name),
+        });
+        updateArrangementPreview(arrangement);
         const story = getRecentStory(character);
         setProgress(story
             ? `Composing ${character.name}'s theme for the current scene…`
@@ -489,12 +517,13 @@ async function handleGenerateClick() {
             meter,
             varietySeed,
             story,
+            arrangement,
         });
         const parseOptions = {
             loopBeats,
             meter,
             targetTempo: tempo,
-            feel: brief?.feel,
+            feel: arrangement.feel ?? brief?.feel,
         };
         let score;
         let failureReason = '';
@@ -536,6 +565,10 @@ async function handleGenerateClick() {
             }
         }
 
+        score = enforceArrangement(score, arrangement);
+        extension_settings[MODULE].arrangementHistory = rememberArrangement(
+            extension_settings[MODULE].arrangementHistory, character.name, arrangement);
+        saveSettingsDebounced();
         currentScore = score;
         $('#st_leitmotif_download').prop('disabled', false);
         stopProgress();
